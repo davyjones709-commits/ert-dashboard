@@ -70,7 +70,7 @@
   /* TABLE */
   /* ── Liquid-glass floating selection bar ── */
   .glass-bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:500;
-    max-width:calc(100% - 32px);align-items:center;gap:10px;flex-wrap:wrap;
+    width:max-content;max-width:calc(100% - 32px);align-items:center;gap:10px;flex-wrap:wrap;
     padding:10px 14px;border-radius:24px;
     background:linear-gradient(135deg,rgba(255,255,255,0.55),rgba(255,255,255,0.22));
     -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);
@@ -207,6 +207,7 @@
     </div>
     <button class="btn btn-primary" onclick="exportAllExcel()">📊 Export All</button>
     <button class="btn btn-primary" style="background:#7c3aed;box-shadow:0 3px 10px rgba(124,58,237,0.25);" onclick="exportAllPDF()">📄 Export All PDF</button>
+    <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;" title="Applies to Excel and PDF exports"><input type="checkbox" class="inc-rho" autocomplete="off" onchange="setIncludeRho(this.checked)" style="width:16px;height:16px;accent-color:#7c3aed;cursor:pointer;"> Include Resistivity</label>
     <button class="btn btn-outline" onclick="refreshData()">🔄 Refresh</button>
     <button class="btn btn-danger" style="background:#fff0f0;" onclick="remoteWipeUser()" title="Wipe all records from a staff member's phone">📵 Remote Wipe</button>
   </div>
@@ -216,6 +217,7 @@
     <span id="bulkCount" class="glass-count">0 selected</span>
     <button class="glass-btn g-blue" onclick="exportSelectedExcel()">📊 Export Selected</button>
     <button class="glass-btn g-purple" onclick="exportSelectedPDF()">📄 PDF Selected</button>
+    <label class="glass-btn" style="display:flex;align-items:center;gap:6px;" title="Applies to Excel and PDF exports"><input type="checkbox" class="inc-rho" autocomplete="off" onchange="setIncludeRho(this.checked)" style="width:16px;height:16px;accent-color:#7c3aed;cursor:pointer;"> Include Resistivity</label>
     <button class="glass-btn g-red" onclick="deleteSelected()">🗑 Delete Selected</button>
     <button class="glass-btn g-red" onclick="remoteDeleteForUser()">📵 Delete from Device</button>
     <button class="glass-btn" onclick="clearSelection()">✕ Clear</button>
@@ -334,6 +336,30 @@ function fmtDateTime(v){
   const d=new Date(v); if(isNaN(d)) return String(v||'');
   return fmtDate(d)+' '+d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true});
 }
+
+// ─── INCLUDE RESISTIVITY IN EXPORTS (off by default, all tick boxes stay in step) ──
+let includeRho = false;
+function setIncludeRho(on) {
+  includeRho = !!on;
+  document.querySelectorAll('.inc-rho').forEach(c => { c.checked = includeRho; });
+}
+function rhoTableHTML(spacings, rows) {
+  return `<div style="overflow-x:auto;"><table class="data-table">
+    <thead><tr><th class="dir-col">Direction</th>${(spacings||[]).map(sp=>`<th>${sp} m</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(r=>`<tr><td class="dir-name">${r.dir}</td>${r.cells.map(c=>`<td style="white-space:nowrap;">${rhoCellHTML(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div style="font-size:11px;color:var(--muted);margin-top:6px;">In brackets: % variation from the previous value in the same direction</div>`;
+}
+// Edit mode: recalculated instantly from the values currently typed
+function renderEditRho() {
+  const box = document.getElementById('editRhoBox');
+  if(!box || !currentDetailTest) return;
+  const sps = currentDetailTest.spacings || [];
+  const rows = [...document.querySelectorAll('#editReadingsBody tr[data-dir]')].map(tr => {
+    const inputs = [...tr.querySelectorAll('.edit-reading')];
+    return { dir: tr.dataset.dir, cells: rhoRow(sps, sp => (inputs.find(i => i.dataset.sp === String(sp))||{}).value) };
+  });
+  box.innerHTML = rhoTableHTML(sps, rows);
+}
+document.addEventListener('input', e => { if(e.target.classList.contains('edit-reading')) renderEditRho(); });
 
 function initDashboard() {
 
@@ -578,6 +604,10 @@ function viewDetail(id) {
   });
   html += `</tbody></table></div>`;
 
+  html += `<div class="section-title"><span style="text-transform:none;">RESISTIVITY OF SOIL (Ω.m) — 2 × π × DISTANCE × RESISTANCE</span></div>
+  ${rhoTableHTML(t.spacings, (t.directions||[]).map(dir => ({dir, cells: rhoFromTest(t, dir)})))}
+  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin:8px 0 14px;cursor:pointer;"><input type="checkbox" class="inc-rho" autocomplete="off" ${includeRho?'checked':''} onchange="setIncludeRho(this.checked)" style="width:16px;height:16px;accent-color:#7c3aed;cursor:pointer;"> Include Resistivity table in export</label>`;
+
   const photoArr = photos[t.id] || [];
   if (photoArr.length > 0) {
     html += `<div class="section-title">📷 Site Photographs (${photoArr.length})</div>
@@ -691,9 +721,12 @@ function enterEditMode() {
     <input id="newDirInput" placeholder="New direction e.g. NORTH-EAST" maxlength="30" onkeydown="if(event.key==='Enter'){event.preventDefault();addEditDirection();}" style="flex:1;min-width:180px;padding:7px 10px;border:1px solid #c7d2fe;border-radius:6px;font-size:13px;">
     <button type="button" onclick="addEditDirection()" style="padding:7px 14px;border-radius:6px;border:none;background:#0f766e;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">＋ Add Direction</button>
   </div>
-  <div style="font-size:11px;color:var(--muted);margin-top:8px;">💡 Tip: You can enter numbers or special values: OL (Overload), BR (Boundary Restriction), GR (Ground Restriction)</div>`;
+  <div style="font-size:11px;color:var(--muted);margin-top:8px;">💡 Tip: You can enter numbers or special values: OL (Overload), BR (Boundary Restriction), GR (Ground Restriction)</div>
+  <div class="section-title"><span style="text-transform:none;">RESISTIVITY OF SOIL (Ω.m) — 2 × π × DISTANCE × RESISTANCE</span> <span style="text-transform:none;font-weight:400;">&nbsp;(auto)</span></div>
+  <div id="editRhoBox"></div>`;
 
   document.getElementById('modalBody').innerHTML = html;
+  renderEditRho();
 }
 
 function addEditDirection() {
@@ -708,12 +741,13 @@ function addEditDirection() {
   const tr = document.createElement('tr');
   tr.dataset.dir = name;
   tr.dataset.added = '1';
-  let cells = `<td class="dir-name">${name} <button type="button" onclick="this.closest('tr').remove()" title="Remove" style="margin-left:4px;border:none;background:none;color:#dc2626;cursor:pointer;font-size:12px;">✕</button></td>`;
+  let cells = `<td class="dir-name">${name} <button type="button" onclick="this.closest('tr').remove();renderEditRho()" title="Remove" style="margin-left:4px;border:none;background:none;color:#dc2626;cursor:pointer;font-size:12px;">✕</button></td>`;
   (t.spacings||[]).forEach(sp => {
     cells += `<td><input class="edit-reading" data-dir="${name}" data-sp="${sp}" value="" style="width:60px;padding:4px;border:1px solid #c7d2fe;border-radius:4px;font-size:12px;text-align:center;"></td>`;
   });
   tr.innerHTML = cells;
   document.getElementById('editReadingsBody').appendChild(tr);
+  renderEditRho();
   inp.value = '';
   showToast(`✔ Direction "${name}" added — enter values and Save`);
 }
@@ -1274,8 +1308,17 @@ function buildWorkbook(testList) {
       });
       rows.push(row);
     });
+    if (includeRho) {
+      rows.push([]);
+      rows.push(['', 'Resistivity of Soil (Ω.m) = 2 × π × Distance × Resistance  (in brackets: % variation from previous value in same direction)']);
+      rows.push([]);
+      rows.push(['Direction', ...(t.spacings||[]).map(sp=>`${sp} m`)]);
+      (t.directions||[]).forEach(dir => {
+        rows.push([dir, ...rhoFromTest(t, dir).map(c => c.empty ? '' : c.p ? `${c.v} ${c.p}` : c.special ? c.v : Number(c.v))]);
+      });
+    }
     const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [{wch:16},...(t.spacings||[]).map(()=>({wch:14}))];
+    ws['!cols'] = [{wch:16},...(t.spacings||[]).map(()=>({wch:includeRho?20:14}))];
     if ((t.spacings||[]).length > 0) ws['!merges'] = [{s:{r:5,c:1},e:{r:5,c:(t.spacings||[]).length}}];
     
     // Create unique sheet name to avoid duplicates
@@ -1342,7 +1385,7 @@ function buildAndSavePDF(testList, type) {
   
   testList.forEach((t, ti) => {
     if(ti > 0) doc.addPage();
-    buildPDFPage(doc, t);
+    buildPDFPage(doc, t, includeRho);
   });
   
   // Footer on each page
@@ -1363,7 +1406,97 @@ function buildAndSavePDF(testList, type) {
   showToast(`✔ PDF with ${testList.length} test(s) exported!`);
 }
 
-function buildPDFPage(doc,t){
+// ─── RESISTIVITY (calculated, never stored) ───────────────────────────────────
+// rho = 2 x pi x distance x resistance  (ohm.m)
+// Bracket = % variation from the previous resistivity value in the same direction.
+// OL / BR / GR and blank cells have no resistivity, so they are skipped when
+// looking for the "previous" value.
+function rhoRow(spacings,getVal){
+  let prev=null;
+  return (spacings||[]).map(sp=>{
+    const raw=String(getVal(sp)??'').trim().toUpperCase();
+    if(['OL','BR','GR'].includes(raw)) return {v:raw,p:'',special:true};
+    const r=/^(\d+\.?\d*|\.\d+)$/.test(raw)?parseFloat(raw):NaN, a=parseFloat(sp);
+    if(!isFinite(r)||!isFinite(a)) return {v:'—',p:'',empty:true};
+    const rho=2*Math.PI*a*r;
+    let p='';
+    if(prev!==null&&prev!==0){
+      const n=((rho-prev)/prev*100).toFixed(1);
+      p='('+(parseFloat(n)===0?'0.0':(n>0?'+':'')+n)+'%)';
+    }
+    prev=rho;
+    return {v:rho.toFixed(2),p};
+  });
+}
+function rhoFromTest(t,dir){
+  const rd=(t.readings||{})[dir]||{};
+  return rhoRow(t.spacings,sp=>{
+    const k=String(sp),u=k.replace(/\./g,'_');
+    return rd[k]!==undefined&&rd[k]!==null&&rd[k]!==''?rd[k]:rd[u];
+  });
+}
+const RHO_COLORS={OL:'#dc2626',BR:'#d97706',GR:'#059669'};
+function rhoCellHTML(c){
+  if(c.empty) return '<span style="color:#9ca3af;">—</span>';
+  if(c.special) return `<b style="color:${RHO_COLORS[c.v]};">${c.v}</b>`;
+  return `<b style="color:#0f4c5c;">${c.v}</b>${c.p?` <span style="font-size:11px;font-weight:400;color:#6b7280;">${c.p}</span>`:''}`;
+}
+// Resistivity table for the PDF. Returns the new y position.
+function pdfRhoTable(doc,t,y,C){
+  const pw=210,mg=14,dirColW=40,rowBottom=282,F=7.5;
+  const sps=t.spacings||[],dirs=t.directions||[];
+  if(!sps.length||!dirs.length) return y;
+  const rows=dirs.map(d=>({d,cells:rhoFromTest(t,d)}));
+  const all=rows.flatMap(r=>r.cells),availW=pw-mg*2-dirColW;
+  doc.setFont('helvetica','normal');doc.setFontSize(F);
+  const wLine=Math.max(...all.map(c=>doc.getTextWidth(c.v+(c.p?' '+c.p:''))))+2.5;
+  const wStack=Math.max(...all.map(c=>Math.max(doc.getTextWidth(c.v),doc.getTextWidth(c.p||''))))+2.5;
+  // Bracket beside the value when it fits, below it when columns are narrow;
+  // very wide tables continue in a second block instead of becoming unreadable.
+  const oneLine=wLine*sps.length<=availW;
+  const maxCols=Math.max(1,Math.floor(availW/wStack));
+  const blocks=oneLine?1:Math.ceil(sps.length/maxCols);
+  const per=Math.ceil(sps.length/blocks),colW=availW/per,rowH=oneLine?7:9.5,headH=7;
+  y+=6;
+  for(let b=0;b<blocks;b++){
+    const from=b*per,cols=sps.slice(from,from+per),tblW=dirColW+colW*cols.length;
+    const head=()=>{
+      doc.setFillColor(...C.tblHeader);doc.rect(mg,y,tblW,headH,'F');
+      doc.setDrawColor(...C.tblBorder);doc.rect(mg,y,tblW,headH,'S');
+      doc.setTextColor(...C.tblHeaderText);doc.setFont('helvetica','bold');doc.setFontSize(8);
+      doc.text('Direction',mg+2,y+4.8);
+      cols.forEach((sp,j)=>doc.text(`${sp} m`,mg+dirColW+j*colW+colW/2,y+4.8,{align:'center'}));
+      y+=headH;
+    };
+    if(y+(b===0?9:0)+headH+rowH>rowBottom){doc.addPage();y=20;}
+    if(b===0){
+      doc.setFont('helvetica','bolditalic');doc.setFontSize(8);doc.setTextColor(80,80,80);
+      doc.text('Resistivity of Soil (Ohm.m) at Specified Distances Between Electrodes (m)',pw/2,y,{align:'center'});
+      doc.setFont('helvetica','normal');doc.setFontSize(6.5);doc.setTextColor(120,120,120);
+      doc.text('Resistivity = 2 x pi x Distance x Resistance.  In brackets: % variation from the previous value in the same direction.',pw/2,y+3.5,{align:'center'});
+      y+=6;
+    }
+    head();
+    rows.forEach((r,ri)=>{
+      if(y+rowH>rowBottom){doc.addPage();y=20;head();}
+      doc.setFillColor(...(ri%2===0?C.tblRowAlt:[255,255,255]));doc.rect(mg,y,tblW,rowH,'F');
+      doc.setDrawColor(...C.tblBorder);doc.rect(mg,y,tblW,rowH,'S');
+      doc.setTextColor(...C.textDark);doc.setFont('helvetica','bold');doc.setFontSize(8);
+      doc.text(r.d,mg+2,y+rowH/2+1.3);
+      doc.setFont('helvetica','normal');doc.setFontSize(F);
+      r.cells.slice(from,from+per).forEach((c,j)=>{
+        const cx=mg+dirColW+j*colW+colW/2;
+        if(oneLine||!c.p) doc.text(c.v+(c.p?' '+c.p:''),cx,y+rowH/2+1.3,{align:'center'});
+        else{doc.text(c.v,cx,y+4,{align:'center'});doc.text(c.p,cx,y+7.6,{align:'center'});}
+      });
+      y+=rowH;
+    });
+    y+=3;
+  }
+  return y;
+}
+
+function buildPDFPage(doc,t,includeRho=false){
   const pw=210,mg=14;
   const PDF_VERSION='v1.0';
   const PDF_VERSION_DATE='01.06.2026';
@@ -1503,6 +1636,9 @@ function buildPDFPage(doc,t){
     y+=10;
   }
 
+  // ── Resistivity table (only when ticked) ──
+  if(includeRho) y=pdfRhoTable(doc,t,y,C);
+
   // ── Remarks ──
   y+=3;
   if(t.remarks){
@@ -1566,6 +1702,8 @@ window.quickEdit = quickEdit;
 window.cancelEditMode = cancelEditMode;
 window.saveEditedData = saveEditedData;
 window.toggleWitnessNameEdit = toggleWitnessNameEdit;
+window.setIncludeRho = setIncludeRho;
+window.renderEditRho = renderEditRho;
 window.addEditDirection = addEditDirection;
 window.viewAuditTrail = viewAuditTrail;
 window.exportAuditCSV = exportAuditCSV;
